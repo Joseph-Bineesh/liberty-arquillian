@@ -16,7 +16,7 @@ package io.openliberty.arquillian.managed;
 
 public class Greeter {
     public String createGreeting(String name) {
-        return "Hello, " + name + "!";
+        return "Hello, " + name + "!!";
     }
 }
 
