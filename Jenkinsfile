@@ -31,26 +31,15 @@ pipeline {
                 when {
                     beforeAgent true
                     expression {
-                        // Platform checks
-                        def runPlatform = (env.PLATFORM == 'linux' || (env.PLATFORM == 'windows' && params.RUN_WINDOWS))
-                        if (!runPlatform) {
-                            return false
-                        }
-                        // Exclusion checks matching .github/workflows/maven.yml
-                        if (env.JAVA_VERSION == '25' && env.RUNTIME == 'wlp-ee9') {
-                            return false
-                        }
-                        if (env.JAVA_VERSION == '21' && env.RUNTIME == 'wlp-ee9') {
-                            return false
-                        }
-                        if (env.JAVA_VERSION == '11' && env.RUNTIME == 'wlp-ee11') {
-                            return false
-                        }
-                        return true
+                        return shouldRun(env.PLATFORM, env.JAVA_VERSION, env.RUNTIME, params.RUN_WINDOWS)
                     }
                 }
                 agent {
                     label "${env.PLATFORM == 'windows' ? 'windows' : ''}"
+                }
+                environment {
+                    LT_ARTIFACTORY_USERNAME = credentials('wasdev.artifactory.username')
+                    LT_ARTIFACTORY_PASSWORD = credentials('wasdev.artifactory.password')
                 }
                 stages {
                     stage('Checkout liberty-arquillian') {
@@ -61,37 +50,7 @@ pipeline {
                     stage('Build and Test') {
                         steps {
                             script {
-                                def cell = "${env.PLATFORM} / Java ${env.JAVA_VERSION} / ${env.RUNTIME}"
-                                def jdkTool = env.PLATFORM == 'linux' ? "jdk${env.JAVA_VERSION}" : "windows-jdk${env.JAVA_VERSION}"
-                                def jdkRoot = tool name: jdkTool, type: 'jdk'
-                                def jdkHome = sh(
-                                    label: "[${cell}] Locate JDK home",
-                                    script: "find ${jdkRoot} -maxdepth 2 -name 'java' -path '*/bin/java' | head -1 | sed 's|/bin/java||'",
-                                    returnStdout: true
-                                ).trim()
-                                if (!jdkHome) {
-                                    jdkHome = jdkRoot
-                                }
-                                withEnv([
-                                    "JAVA_HOME=${jdkHome}",
-                                    "PATH+JDK=${jdkHome}/bin"
-                                ]) {
-                                    sh(
-                                        label: "[${cell}] java -version",
-                                        script: 'java -version'
-                                    )
-                                    if (env.PLATFORM == 'linux') {
-                                        sh(
-                                            label: "[${cell}] Build with Maven",
-                                            script: "mvn -V clean verify -ntp \"-Dliberty.runtime=${env.RUNTIME}\" \"-DruntimeVersion=26.0.0.6\""
-                                        )
-                                    } else {
-                                        bat(
-                                            label: "[${cell}] Build with Maven",
-                                            script: "mvn -V clean verify -ntp \"-Dliberty.runtime=${env.RUNTIME}\" \"-DruntimeVersion=26.0.0.6\""
-                                        )
-                                    }
-                                }
+                                performBuild(env.PLATFORM, env.JAVA_VERSION, env.RUNTIME)
                             }
                         }
                     }
@@ -99,25 +58,101 @@ pipeline {
                 post {
                     always {
                         script {
-                            if (env.PLATFORM == 'linux') {
-                                sh "find . -name 'TEST-*.xml' -path '*/surefire-reports/*' | while read f; do mv \"\$f\" \"\${f%.xml}-linux-java${env.JAVA_VERSION}-runtime${env.RUNTIME}.xml\"; done || true"
-                                junit(
-                                    allowEmptyResults: true,
-                                    testResults: "**/surefire-reports/TEST-*-linux-java${env.JAVA_VERSION}-runtime${env.RUNTIME}.xml",
-                                    checksName: "Linux / Java ${env.JAVA_VERSION} / ${env.RUNTIME}"
-                                )
-                            } else {
-                                bat "for /r . %f in (TEST-*.xml) do ren \"%f\" \"%~nf-windows-java${env.JAVA_VERSION}-runtime${env.RUNTIME}.xml\""
-                                junit(
-                                    allowEmptyResults: true,
-                                    testResults: "**/surefire-reports/TEST-*-windows-java${env.JAVA_VERSION}-runtime${env.RUNTIME}.xml",
-                                    checksName: "Windows / Java ${env.JAVA_VERSION} / ${env.RUNTIME}"
-                                )
-                            }
+                            performPost(env.PLATFORM, env.JAVA_VERSION, env.RUNTIME)
                         }
                     }
                 }
             }
         }
+    }
+}
+
+// --- Helper Functions to prevent Jenkins "Method too large" error ---
+
+def shouldRun(platform, javaVersion, runtime, runWindows) {
+    // Platform checks
+    def runPlatform = (platform == 'linux' || (platform == 'windows' && runWindows))
+    if (!runPlatform) {
+        return false
+    }
+    // Exclusion checks matching .github/workflows/maven.yml
+    if (javaVersion == '25' && runtime == 'wlp-ee9') {
+        return false
+    }
+    if (javaVersion == '21' && runtime == 'wlp-ee9') {
+        return false
+    }
+    if (javaVersion == '11' && runtime == 'wlp-ee11') {
+        return false
+    }
+    return true
+}
+
+def performBuild(platform, javaVersion, runtime) {
+    def cell = "${platform} / Java ${javaVersion} / ${runtime}"
+    def jdkTool = platform == 'linux' ? "jdk${javaVersion}" : "windows-jdk${javaVersion}"
+    def jdkRoot = tool name: jdkTool, type: 'jdk'
+    def jdkHome = sh(
+        label: "[${cell}] Locate JDK home",
+        script: "find ${jdkRoot} -maxdepth 2 -name 'java' -path '*/bin/java' | head -1 | sed 's|/bin/java||'",
+        returnStdout: true
+    ).trim()
+    if (!jdkHome) {
+        jdkHome = jdkRoot
+    }
+    
+    // Read runtimeVersion from config file
+    def ciConfig = readYaml(file: 'jenkins/ci-config.yaml')
+    def runtimeVersion = ciConfig.runtimeVersion ?: "26.0.0.6"
+    
+    withEnv([
+        "JAVA_HOME=${jdkHome}",
+        "PATH+JDK=${jdkHome}/bin"
+    ]) {
+        sh(
+            label: "[${cell}] java -version",
+            script: 'java -version'
+        )
+        withArtifactory {
+            if (platform == 'linux') {
+                sh(
+                    label: "[${cell}] Build with Maven",
+                    script: "mvn -V clean verify -s \"\$LT_ARTIFACTORY_SETTINGS_FILE\" -ntp \"-Dliberty.runtime=${runtime}\" \"-DruntimeVersion=${runtimeVersion}\""
+                )
+            } else {
+                bat(
+                    label: "[${cell}] Build with Maven",
+                    script: "mvn -V clean verify -s \"%LT_ARTIFACTORY_SETTINGS_FILE%\" -ntp \"-Dliberty.runtime=${runtime}\" \"-DruntimeVersion=${runtimeVersion}\""
+                )
+            }
+        }
+    }
+}
+
+def performPost(platform, javaVersion, runtime) {
+    if (platform == 'linux') {
+        sh "find . -name 'TEST-*.xml' -path '*/surefire-reports/*' | while read f; do mv \"\$f\" \"\${f%.xml}-linux-java${javaVersion}-runtime${runtime}.xml\"; done || true"
+        junit(
+            allowEmptyResults: true,
+            testResults: "**/surefire-reports/TEST-*-linux-java${javaVersion}-runtime${runtime}.xml",
+            checksName: "Linux / Java ${javaVersion} / ${runtime}"
+        )
+    } else {
+        bat "for /r . %f in (TEST-*.xml) do ren \"%f\" \"%~nf-windows-java${javaVersion}-runtime${runtime}.xml\""
+        junit(
+            allowEmptyResults: true,
+            testResults: "**/surefire-reports/TEST-*-windows-java${javaVersion}-runtime${runtime}.xml",
+            checksName: "Windows / Java ${javaVersion} / ${runtime}"
+        )
+    }
+}
+
+// Runs the body with the Liberty Tools Artifactory mirror settings.xml available as
+// LT_ARTIFACTORY_SETTINGS_FILE (credentials come from the matrix environment block).
+def withArtifactory(Closure body) {
+    configFileProvider([
+        configFile(fileId: 'liberty.tools.artifactory.settings.xml', variable: 'LT_ARTIFACTORY_SETTINGS_FILE')
+    ]) {
+        body()
     }
 }
