@@ -37,6 +37,10 @@ pipeline {
                 agent {
                     label "${env.PLATFORM == 'windows' ? 'windows' : ''}"
                 }
+                environment {
+                    LT_ARTIFACTORY_USERNAME = credentials('wasdev.artifactory.username')
+                    LT_ARTIFACTORY_PASSWORD = credentials('wasdev.artifactory.password')
+                }
                 stages {
                     stage('Checkout liberty-arquillian') {
                         steps {
@@ -96,6 +100,11 @@ def performBuild(platform, javaVersion, runtime) {
     if (!jdkHome) {
         jdkHome = jdkRoot
     }
+    
+    // Read runtimeVersion from config file
+    def ciConfig = readYaml(file: 'jenkins/ci-config.yaml')
+    def runtimeVersion = ciConfig.runtimeVersion ?: "26.0.0.6"
+    
     withEnv([
         "JAVA_HOME=${jdkHome}",
         "PATH+JDK=${jdkHome}/bin"
@@ -104,16 +113,18 @@ def performBuild(platform, javaVersion, runtime) {
             label: "[${cell}] java -version",
             script: 'java -version'
         )
-        if (platform == 'linux') {
-            sh(
-                label: "[${cell}] Build with Maven",
-                script: "mvn -V clean verify -ntp \"-Dliberty.runtime=${runtime}\" \"-DruntimeVersion=26.0.0.6\""
-            )
-        } else {
-            bat(
-                label: "[${cell}] Build with Maven",
-                script: "mvn -V clean verify -ntp \"-Dliberty.runtime=${runtime}\" \"-DruntimeVersion=26.0.0.6\""
-            )
+        withArtifactory {
+            if (platform == 'linux') {
+                sh(
+                    label: "[${cell}] Build with Maven",
+                    script: "mvn -V clean verify -s \"\$LT_ARTIFACTORY_SETTINGS_FILE\" -ntp \"-Dliberty.runtime=${runtime}\" \"-DruntimeVersion=${runtimeVersion}\""
+                )
+            } else {
+                bat(
+                    label: "[${cell}] Build with Maven",
+                    script: "mvn -V clean verify -s \"%LT_ARTIFACTORY_SETTINGS_FILE%\" -ntp \"-Dliberty.runtime=${runtime}\" \"-DruntimeVersion=${runtimeVersion}\""
+                )
+            }
         }
     }
 }
@@ -133,5 +144,15 @@ def performPost(platform, javaVersion, runtime) {
             testResults: "**/surefire-reports/TEST-*-windows-java${javaVersion}-runtime${runtime}.xml",
             checksName: "Windows / Java ${javaVersion} / ${runtime}"
         )
+    }
+}
+
+// Runs the body with the Liberty Tools Artifactory mirror settings.xml available as
+// LT_ARTIFACTORY_SETTINGS_FILE (credentials come from the matrix environment block).
+def withArtifactory(Closure body) {
+    configFileProvider([
+        configFile(fileId: 'liberty.tools.artifactory.settings.xml', variable: 'LT_ARTIFACTORY_SETTINGS_FILE')
+    ]) {
+        body()
     }
 }
