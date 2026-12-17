@@ -51,10 +51,12 @@ pipeline {
                         steps {
                             script {
                                 // The tests start Liberty servers (defaultServer, restServer, ...) with fixed
-                                // names and ports, and the container refuses to start if a server with the same
-                                // name is already running. Matrix cells share the Windows agent, so run them
-                                // one at a time per agent.
-                                lock(resource: "liberty-arquillian-${env.NODE_NAME}") {
+                                // names, and the managed container refuses to start if any JVM on the machine
+                                // is already running a server with the same name (it matches on the server name
+                                // and ws-server.jar in the JVM command line, regardless of workspace or port).
+                                // The "agents" are all the same machine, so a per-node lock does not help: use
+                                // one lock so that only one matrix cell runs the tests at a time.
+                                lock(resource: 'liberty-arquillian-windows') {
                                     performBuild(env.JAVA_VERSION, env.RUNTIME)
                                 }
                             }
