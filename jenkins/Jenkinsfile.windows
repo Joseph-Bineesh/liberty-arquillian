@@ -1,9 +1,16 @@
 pipeline {
-    agent none
+    agent {
+        label 'common-components-windows'
+    }
 
     options {
         timeout(time: 120, unit: 'MINUTES')
         disableConcurrentBuilds()
+    }
+
+    environment {
+        LT_ARTIFACTORY_USERNAME = credentials('wasdev.artifactory.username')
+        LT_ARTIFACTORY_PASSWORD = credentials('wasdev.artifactory.password')
     }
 
     stages {
@@ -12,61 +19,34 @@ pipeline {
                 githubNotify(
                     context: 'jenkins/windows-build',
                     status: 'PENDING',
-                    description: 'Build in progress....'
+                    description: 'Build in progress...'
                 )
             }
         }
+        stage('Checkout liberty-arquillian') {
+            steps {
+                checkout scm
+            }
+        }
         stage('PR Verification (Windows)') {
-            matrix {
-                axes {
-                    axis {
-                        name 'JAVA_VERSION'
-                        values '11', '25'
-                    }
-                    axis {
-                        name 'RUNTIME'
-                        values 'ol', 'wlp-ee9', 'wlp-ee10', 'wlp-ee11'
-                    }
-                }
-                when {
-                    beforeAgent true
-                    expression {
-                        return shouldRun(env.JAVA_VERSION, env.RUNTIME)
-                    }
-                }
-                agent {
-                    label 'common-components-windows'
-                }
-                environment {
-                    LT_ARTIFACTORY_USERNAME = credentials('wasdev.artifactory.username')
-                    LT_ARTIFACTORY_PASSWORD = credentials('wasdev.artifactory.password')
-                }
-                stages {
-                    stage('Checkout liberty-arquillian') {
-                        steps {
-                            checkout scm
-                        }
-                    }
-                    stage('Build and Test') {
-                        steps {
-                            script {
-                                // The tests start Liberty servers (defaultServer, restServer, ...) with fixed
-                                // names, and the managed container refuses to start if any JVM on the machine
-                                // is already running a server with the same name (it matches on the server name
-                                // and ws-server.jar in the JVM command line, regardless of workspace or port).
-                                // The "agents" are all the same machine, so a per-node lock does not help: use
-                                // one lock so that only one matrix cell runs the tests at a time.
-                                lock(resource: 'liberty-arquillian-windows') {
-                                    performBuild(env.JAVA_VERSION, env.RUNTIME)
+            steps {
+                script {
+                    def javaVersions = ['11', '25']
+                    def runtimes = ['ol', 'wlp-ee9', 'wlp-ee10', 'wlp-ee11']
+
+                    for (javaVersion in javaVersions) {
+                        for (runtime in runtimes) {
+                            if (shouldRun(javaVersion, runtime)) {
+                                stage("Java ${javaVersion} / ${runtime}") {
+                                    catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+                                        try {
+                                            performBuild(javaVersion, runtime)
+                                        } finally {
+                                            performPost(javaVersion, runtime)
+                                        }
+                                    }
                                 }
                             }
-                        }
-                    }
-                }
-                post {
-                    always {
-                        script {
-                            performPost(env.JAVA_VERSION, env.RUNTIME)
                         }
                     }
                 }
@@ -131,15 +111,12 @@ def performBuild(javaVersion, runtime) {
     }
 }
 
-// Kills Liberty server JVMs (ws-server.jar / ws-launch.jar) whose command line points inside THIS build's
-// workspace, so parallel cells in other workspaces are never touched. The workspace path gets a trailing
-// backslash so ...PR-2 does not also match ...PR-2@2, and '/' in the command line is normalised to '\'.
-// [char]92 / [char]47 are backslash / slash (a literal backslash would be eaten by the Groovy string).
-// Then logs anything listening on the fixed test ports (informational: it may belong to another cell).
+// Kills Liberty server JVMs (ws-server.jar / ws-launch.jar) whose command line points inside this build's
+// workspace. Then logs anything listening on the test ports.
 def killStaleLibertyServers(String cell) {
     bat(
         label: "[${cell}] Kill stale Liberty servers",
-        script: '''@powershell -NoProfile -Command "$ws = $env:WORKSPACE + [char]92; Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'java.exe' -and $_.CommandLine -match 'ws-server.jar|ws-launch.jar' -and $_.CommandLine.Replace([char]47,[char]92).IndexOf($ws, [StringComparison]::OrdinalIgnoreCase) -ge 0 } | ForEach-Object { Write-Host ('Killing stale Liberty process ' + $_.ProcessId); Stop-Process -Id $_.ProcessId -Force }; Start-Sleep -Seconds 2; Get-NetTCPConnection -LocalPort 9080,9081,9443,9444 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Write-Host ('Port ' + $_.LocalPort + ' in use by PID ' + $_.OwningProcess) }; exit 0"'''
+        script: '''@powershell -NoProfile -Command "$ws = $env:WORKSPACE + [char]92; Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'java.exe' -and $_.CommandLine -match 'ws-server.jar|ws-launch.jar' -and $_.CommandLine.Replace([char]47,[char]92).IndexOf($ws, [StringComparison]::OrdinalIgnoreCase) -ge 0 } | ForEach-Object { Write-Host ('Killing stale Liberty process ' + $_.ProcessId); Stop-Process -Id $_.ProcessId -Force }; Start-Sleep -Seconds 2; Get-NetTCPConnection -LocalPort 9080,9081,9090,9181,9190,9443,9444,9453,9544,9553 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Write-Host ('Port ' + $_.LocalPort + ' in use by PID ' + $_.OwningProcess) }; exit 0"'''
     )
 }
 
