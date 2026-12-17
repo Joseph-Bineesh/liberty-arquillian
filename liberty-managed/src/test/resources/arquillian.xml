@@ -10,6 +10,7 @@
   <container qualifier="wlp-dropins-deployment-servlet" default="true">
     <configuration>
       <property name="wlpHome">${project.build.directory}/liberty/wlp/</property>
+      <property name="httpPort">9090</property>
       <property name="deployType">dropins</property>
 
       <!-- Adjust timeouts to work on Cloudbees CI server -->
@@ -22,7 +23,7 @@
   <container qualifier="wlp-xml-deployment-servlet">
     <configuration>
       <property name="wlpHome">${project.build.directory}/liberty/wlp/</property>
-      <property name="httpPort">9080</property>
+      <property name="httpPort">9090</property>
       <property name="deployType">xml</property>
       <property name="javaVmArguments">-Xmx512m</property>
       <!-- the values below are the documented default, so it is not changing anything,
@@ -68,7 +69,7 @@
   <container qualifier="wlp-xml-deployment-rest">
     <configuration>
       <property name="wlpHome">${project.build.directory}/liberty/wlp/</property>
-      <property name="httpPort">9080</property>
+      <property name="httpPort">9090</property>
       <property name="deployType">xml</property>
       <property name="serverName">restServer</property>
       <property name="testProtocol">rest</property>
