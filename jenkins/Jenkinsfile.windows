@@ -112,13 +112,31 @@ def performBuild(javaVersion, runtime) {
         "PATH+JDK=${jdkHome}\\bin"
     ]) {
         bat(label: "[${cell}] java -version", script: 'java -version')
-        withArtifactory {
-            bat(
-                label: "[${cell}] Build with Maven",
-                script: "mvn -V clean verify -s \"%LT_ARTIFACTORY_SETTINGS_FILE%\" -ntp \"-Dliberty.runtime=${runtime}\" \"-DruntimeVersion=${runtimeVersion}\""
-            )
+        // Kill Liberty servers left behind by earlier aborted/failed builds; they keep the test ports bound
+        // and make the container refuse to start ("already running").
+        killStaleLibertyServers(cell)
+        try {
+            withArtifactory {
+                bat(
+                    label: "[${cell}] Build with Maven",
+                    script: "mvn -V clean verify -s \"%LT_ARTIFACTORY_SETTINGS_FILE%\" -ntp \"-Dliberty.runtime=${runtime}\" \"-DruntimeVersion=${runtimeVersion}\""
+                )
+            }
+        } finally {
+            // Leave the ports free for the next cell/build even if tests failed or the build was aborted.
+            killStaleLibertyServers(cell)
         }
     }
+}
+
+// Kills Liberty server JVMs started by the Arquillian tests (any workspace on this agent), then logs
+// anything still listening on the fixed test ports. Matches java.exe processes launched from a
+// target\liberty\wlp install (ws-server.jar / ws-launch.jar); '.' stands in for the path separator.
+def killStaleLibertyServers(String cell) {
+    bat(
+        label: "[${cell}] Kill stale Liberty servers",
+        script: '''@powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'java.exe' -and $_.CommandLine -match 'target.liberty.wlp' -and $_.CommandLine -match 'ws-server.jar|ws-launch.jar' } | ForEach-Object { Write-Host ('Killing stale Liberty process ' + $_.ProcessId); Stop-Process -Id $_.ProcessId -Force }; Start-Sleep -Seconds 2; Get-NetTCPConnection -LocalPort 9080,9081,9443,9444 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Write-Host ('Port ' + $_.LocalPort + ' still in use by PID ' + $_.OwningProcess) }; exit 0"'''
+    )
 }
 
 def performPost(javaVersion, runtime) {
