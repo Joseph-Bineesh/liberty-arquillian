@@ -13,6 +13,7 @@
       <property name="deployType">dropins</property>
 
       <!-- Adjust timeouts to work on Cloudbees CI server -->
+      <property name="serverStartTimeout">120</property>
       <property name="appDeployTimeout">60</property>
       <property name="appUndeployTimeout">10</property>
     </configuration>
@@ -29,6 +30,7 @@
       <property name="delegation">parentFirst</property>
 
       <!-- Adjust timeouts to work on Cloudbees CI server -->
+      <property name="serverStartTimeout">120</property>
       <property name="appDeployTimeout">60</property>
       <property name="appUndeployTimeout">10</property>
     </configuration>
@@ -40,6 +42,7 @@
       <property name="serverName">managementServer</property>
 
       <!-- Adjust timeouts to work on Cloudbees CI server -->
+      <property name="serverStartTimeout">120</property>
       <property name="appDeployTimeout">60</property>
       <property name="appUndeployTimeout">10</property>
     </configuration>
@@ -53,6 +56,7 @@
       <property name="testProtocol">rest</property>
 
       <!-- Adjust timeouts to work on Cloudbees CI server -->
+      <property name="serverStartTimeout">120</property>
       <property name="appDeployTimeout">60</property>
       <property name="appUndeployTimeout">10</property>
     </configuration>
@@ -70,6 +74,7 @@
       <property name="apiTypeVisibility">spec, ibm-api, api</property>
 
       <!-- Adjust timeouts to work on Cloudbees CI server -->
+      <property name="serverStartTimeout">120</property>
       <property name="appDeployTimeout">60</property>
       <property name="appUndeployTimeout">10</property>
     </configuration>
@@ -82,6 +87,7 @@
       <property name="testProtocol">rest</property>
 
       <!-- Adjust timeouts to work on Cloudbees CI server -->
+      <property name="serverStartTimeout">120</property>
       <property name="appDeployTimeout">60</property>
       <property name="appUndeployTimeout">10</property>
     </configuration>
@@ -94,6 +100,7 @@
       <property name="testProtocol">rest</property>
 
       <!-- Adjust timeouts to work on Cloudbees CI server -->
+      <property name="serverStartTimeout">120</property>
       <property name="appDeployTimeout">60</property>
       <property name="appUndeployTimeout">10</property>
     </configuration>
@@ -107,6 +114,7 @@
       <property name="testProtocol">rest</property>
 
       <!-- Adjust timeouts to work on Cloudbees CI server -->
+      <property name="serverStartTimeout">120</property>
       <property name="appDeployTimeout">60</property>
       <property name="appUndeployTimeout">10</property>
     </configuration>
