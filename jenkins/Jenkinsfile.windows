@@ -6,7 +6,6 @@ pipeline {
     options {
         timeout(time: 120, unit: 'MINUTES')
         disableConcurrentBuilds()
-        lock('liberty-arquillian-windows')
     }
 
     environment {
@@ -32,19 +31,23 @@ pipeline {
         stage('PR Verification (Windows)') {
             steps {
                 script {
-                    def javaVersions = ['11', '25']
-                    def runtimes = ['ol', 'wlp-ee9', 'wlp-ee10', 'wlp-ee11']
+                    // Locks this specific Windows machine (env.NODE_NAME), allowing other
+                    // Windows agents in the pool to run builds in parallel simultaneously.
+                    lock(resource: "liberty-arquillian-${env.NODE_NAME}") {
+                        def javaVersions = ['11', '25']
+                        def runtimes = ['ol', 'wlp-ee9', 'wlp-ee10', 'wlp-ee11']
 
-                    for (javaVersion in javaVersions) {
-                        for (runtime in runtimes) {
-                            if (shouldRun(javaVersion, runtime)) {
-                                echo "Starting configuration: Java ${javaVersion} / ${runtime}"
-                                stage("Java ${javaVersion} / ${runtime}") {
-                                    catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
-                                        try {
-                                            performBuild(javaVersion, runtime)
-                                        } finally {
-                                            performPost(javaVersion, runtime)
+                        for (javaVersion in javaVersions) {
+                            for (runtime in runtimes) {
+                                if (shouldRun(javaVersion, runtime)) {
+                                    echo "Starting configuration: Java ${javaVersion} / ${runtime}"
+                                    stage("Java ${javaVersion} / ${runtime}") {
+                                        catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+                                            try {
+                                                performBuild(javaVersion, runtime)
+                                            } finally {
+                                                performPost(javaVersion, runtime)
+                                            }
                                         }
                                     }
                                 }
