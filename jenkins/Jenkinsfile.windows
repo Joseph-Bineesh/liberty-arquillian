@@ -37,6 +37,7 @@ pipeline {
                     for (javaVersion in javaVersions) {
                         for (runtime in runtimes) {
                             if (shouldRun(javaVersion, runtime)) {
+                                echo "Starting configuration: Java ${javaVersion} / ${runtime}"
                                 stage("Java ${javaVersion} / ${runtime}") {
                                     catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                                         try {
@@ -61,6 +62,9 @@ pipeline {
                 status: currentBuild.currentResult == 'SUCCESS' ? 'SUCCESS' : 'FAILURE',
                 description: "Build ${currentBuild.currentResult}"
             )
+        }
+        cleanup {
+            killStaleLibertyServers("windows / cleanup")
         }
     }
 }
