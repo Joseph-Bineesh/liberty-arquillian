@@ -116,26 +116,7 @@ def performBuild(javaVersion, runtime) {
 def killStaleLibertyServers(String cell) {
     bat(
         label: "[${cell}] Kill stale Liberty servers",
-        script: '''@powershell -NoProfile -ExecutionPolicy Bypass -Command "
-            $ws = $env:WORKSPACE + [char]92;
-            Get-CimInstance Win32_Process |
-                Where-Object {
-                    $_.Name -eq 'java.exe' -and
-                    $_.CommandLine -match 'ws-server.jar|ws-launch.jar' -and
-                    $_.CommandLine.Replace([char]47, [char]92).IndexOf($ws, [StringComparison]::OrdinalIgnoreCase) -ge 0
-                } |
-                ForEach-Object {
-                    Write-Host ('Killing stale Liberty process ' + $_.ProcessId);
-                    Stop-Process -Id $_.ProcessId -Force
-                };
-            Start-Sleep -Seconds 2;
-            Get-NetTCPConnection -LocalPort 9080,9081,9090,9181,9190,9443,9444,9453,9544,9553 -State Listen -ErrorAction SilentlyContinue |
-                ForEach-Object {
-                    Write-Host ('Killing process ' + $_.OwningProcess + ' holding port ' + $_.LocalPort);
-                    Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue
-                };
-            exit 0;
-        "'''
+        script: '''@powershell -NoProfile -ExecutionPolicy Bypass -Command "$ws = $env:WORKSPACE + [char]92; Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'java.exe' -and $_.CommandLine -match 'ws-server.jar|ws-launch.jar' -and $_.CommandLine.Replace([char]47, [char]92).IndexOf($ws, [StringComparison]::OrdinalIgnoreCase) -ge 0 } | ForEach-Object { Write-Host ('Killing stale Liberty process ' + $_.ProcessId); Stop-Process -Id $_.ProcessId -Force }; Start-Sleep -Seconds 2; Get-NetTCPConnection -LocalPort 9080,9081,9090,9181,9190,9443,9444,9453,9544,9553 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Write-Host ('Killing process ' + $_.OwningProcess + ' holding port ' + $_.LocalPort); Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }; exit 0"'''
     )
 }
 
